@@ -23,6 +23,7 @@ mimxrt1060-evk-bsp/
 │   ├── board.c            # Board initialization
 │   ├── clock_config.c     # Clock configuration
 │   ├── pin_mux.c          # Pin multiplexing
+│   ├── sdram.c            # SDRAM/SEMC driver
 │   └── xip/               # XIP flash configuration
 ├── device/                 # Device-specific files
 │   ├── drivers/           # NXP MCUXpresso drivers
@@ -42,6 +43,20 @@ mimxrt1060-evk-bsp/
 - ARM GCC toolchain (`arm-none-eabi-gcc`)
 - GNU Make
 - NXP LinkServer (for flashing)
+
+### Installing Dependencies (Ubuntu/Debian)
+
+```bash
+# ARM GCC toolchain
+sudo apt-get install gcc-arm-none-eabi
+
+# NXP LinkServer (required for flashing)
+# Download from: https://www.nxp.com/design/design-center/software/development-software/mcuxpresso-software-and-tools-/linkserver-for-microcontrollers:LINKERSERVER
+# Extract and install to /usr/local:
+tar -xzf LinkServer_*.tar.gz
+sudo mv LinkServer_* /usr/local/
+# Update LINKSERVER path in Makefile if installed elsewhere
+```
 
 ## Building
 
