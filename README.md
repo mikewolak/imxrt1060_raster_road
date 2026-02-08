@@ -34,22 +34,19 @@ mimxrt1060-evk-bsp/
 │   ├── codec/             # WM8960 codec driver
 │   ├── i2c/               # I2C adapter
 │   └── uart/              # UART adapter
-├── armgcc/                 # ARM GCC toolchain
-│   └── toolchain.cmake    # CMake toolchain file
-├── CMakeLists.txt         # Build configuration
-└── Makefile               # Convenience wrapper
+└── Makefile               # Build system
 ```
 
 ## Requirements
 
 - ARM GCC toolchain (`arm-none-eabi-gcc`)
-- CMake 3.10+
+- GNU Make
 - NXP LinkServer (for flashing)
 
 ## Building
 
 ```bash
-# Default build (flexspi_nor_debug)
+# Build
 make
 
 # Build and flash
@@ -58,10 +55,8 @@ make program
 # Clean build
 make rebuild
 
-# Alternative build types
-make flexspi_nor_release
-make ram_debug
-make sdram_debug
+# Show size
+make size
 ```
 
 ## Memory Map
