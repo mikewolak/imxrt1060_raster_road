@@ -98,6 +98,7 @@ SOURCES_C += $(BOARD_DIR)/board.c
 SOURCES_C += $(BOARD_DIR)/clock_config.c
 SOURCES_C += $(BOARD_DIR)/pin_mux.c
 SOURCES_C += $(BOARD_DIR)/dcd.c
+SOURCES_C += $(BOARD_DIR)/sdram.c
 SOURCES_C += $(BOARD_DIR)/xip/evkmimxrt1060_flexspi_nor_config.c
 
 # Source files - Components

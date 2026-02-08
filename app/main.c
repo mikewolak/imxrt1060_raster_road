@@ -9,9 +9,9 @@
 #include "pin_mux.h"
 #include "clock_config.h"
 #include "board.h"
+#include "sdram.h"
 #include "fsl_debug_console.h"
 #include "fsl_gpio.h"
-#include "fsl_semc.h"
 #include "fsl_gpt.h"
 #include "fsl_cache.h"
 #include "audio_driver.h"
@@ -22,10 +22,6 @@
  ******************************************************************************/
 #define EXAMPLE_LED_GPIO     BOARD_USER_LED_GPIO
 #define EXAMPLE_LED_GPIO_PIN BOARD_USER_LED_GPIO_PIN
-
-#define SDRAM_START_ADDRESS  (0x80000000U)
-#define SDRAM_SIZE_BYTES     (32U * 1024U * 1024U)  /* 32MB */
-#define SDRAM_SIZE_WORDS     (SDRAM_SIZE_BYTES / 4U)
 
 /* GPT2 timer for timing measurements */
 #define TIMER_GPT            GPT2
@@ -44,7 +40,6 @@
 /*******************************************************************************
  * Prototypes
  ******************************************************************************/
-static status_t BOARD_InitSEMC(void);
 static void Timer_Init(void);
 static void AudioTimer_Init(void);
 static uint32_t Timer_GetUs(void);
@@ -310,12 +305,12 @@ static uint32_t SDRAM_Verify32MB(uint32_t *sdram, uint32_t seed, uint32_t *err_a
 
         if (got0 != exp0)
         {
-            if (errors == 0) { *err_addr = SDRAM_START_ADDRESS + (i * 4); *err_exp = exp0; *err_got = got0; }
+            if (errors == 0) { *err_addr = SDRAM_BASE_ADDRESS + (i * 4); *err_exp = exp0; *err_got = got0; }
             errors++;
         }
         if (got1 != exp1)
         {
-            if (errors == 0) { *err_addr = SDRAM_START_ADDRESS + ((i + 1) * 4); *err_exp = exp1; *err_got = got1; }
+            if (errors == 0) { *err_addr = SDRAM_BASE_ADDRESS + ((i + 1) * 4); *err_exp = exp1; *err_got = got1; }
             errors++;
         }
     }
@@ -326,7 +321,7 @@ static uint32_t SDRAM_Verify32MB(uint32_t *sdram, uint32_t seed, uint32_t *err_a
 static void SDRAM_FullTest(uint32_t iteration)
 {
     /* Non-volatile pointer - allows caching and optimization */
-    uint32_t *sdram = (uint32_t *)SDRAM_START_ADDRESS;
+    uint32_t *sdram = (uint32_t *)SDRAM_BASE_ADDRESS;
     uint32_t start_time, end_time, elapsed_us;
     uint32_t write_crc, read_crc;
     uint32_t mb_per_sec;
@@ -454,49 +449,6 @@ static void SDRAM_FullTest(uint32_t iteration)
     }
 }
 
-/*******************************************************************************
- * SEMC SDRAM Initialization
- ******************************************************************************/
-static status_t BOARD_InitSEMC(void)
-{
-    semc_config_t config;
-    semc_sdram_config_t sdramconfig;
-    uint32_t clockFrq = CLOCK_GetFreq(kCLOCK_SemcClk);
-
-    /* Initialize configure structures to zero */
-    memset(&config, 0, sizeof(semc_config_t));
-    memset(&sdramconfig, 0, sizeof(semc_sdram_config_t));
-
-    /* Initialize SEMC */
-    SEMC_GetDefaultConfig(&config);
-    config.dqsMode = kSEMC_Loopbackdqspad;
-    SEMC_Init(SEMC, &config);
-
-    /* Configure SDRAM - IS42S16160J 32MB */
-    sdramconfig.csxPinMux           = kSEMC_MUXCSX0;
-    sdramconfig.address             = 0x80000000;
-    sdramconfig.memsize_kbytes      = 32 * 1024;  /* 32MB */
-    sdramconfig.portSize            = kSEMC_PortSize16Bit;
-    sdramconfig.burstLen            = kSEMC_Sdram_BurstLen8;
-    sdramconfig.columnAddrBitNum    = kSEMC_SdramColunm_9bit;
-    sdramconfig.casLatency          = kSEMC_LatencyThree;
-    sdramconfig.tPrecharge2Act_Ns   = 18;
-    sdramconfig.tAct2ReadWrite_Ns   = 18;
-    sdramconfig.tRefreshRecovery_Ns = 67;
-    sdramconfig.tWriteRecovery_Ns   = 12;
-    sdramconfig.tCkeOff_Ns          = 42;
-    sdramconfig.tAct2Prechage_Ns    = 42;
-    sdramconfig.tSelfRefRecovery_Ns = 67;
-    sdramconfig.tRefresh2Refresh_Ns = 60;
-    sdramconfig.tAct2Act_Ns         = 60;
-    sdramconfig.tPrescalePeriod_Ns  = 160 * (1000000000 / clockFrq);
-    sdramconfig.refreshPeriod_nsPerRow = 64 * 1000000 / 8192;
-    sdramconfig.refreshUrgThreshold = sdramconfig.refreshPeriod_nsPerRow;
-    sdramconfig.refreshBurstLen     = 1;
-
-    return SEMC_ConfigureSDRAM(SEMC, kSEMC_SDRAM_CS0, &sdramconfig, clockFrq);
-}
-
 /*!
  * @brief Main function
  */
@@ -553,34 +505,17 @@ int main(void)
 
     /* Initialize SDRAM */
     PRINTF("\r\nInitializing SDRAM...\r\n");
-    if (BOARD_InitSEMC() != kStatus_Success)
+    if (SDRAM_Init() != kStatus_Success)
     {
         PRINTF("SDRAM Init FAILED!\r\n");
         while (1) {}
     }
-    PRINTF("SDRAM Init OK - 32MB at 0x%08X\r\n", SDRAM_START_ADDRESS);
+    PRINTF("SDRAM Init OK - %d MB at 0x%08X\r\n",
+           SDRAM_SIZE_BYTES / (1024 * 1024), SDRAM_BASE_ADDRESS);
 
-    /* CRITICAL: Update MPU to mark SDRAM as cacheable Normal memory
-     * The default MPU config sets SDRAM as "Device" memory (TEX=2,C=0,B=0)
-     * which kills performance. After SDRAM is initialized, we can safely
-     * change it to Normal Write-Back cacheable (TEX=0,C=1,B=1).
-     */
+    /* Configure MPU for SDRAM as cacheable Normal memory */
     PRINTF("Configuring MPU for SDRAM...\r\n");
-    {
-        /* Disable MPU */
-        ARM_MPU_Disable();
-
-        /* Region 9: SDRAM 32MB as Normal, Write-Back, Write-Allocate */
-        MPU->RBAR = ARM_MPU_RBAR(9, 0x80000000U);
-        MPU->RASR = ARM_MPU_RASR(0, ARM_MPU_AP_FULL, 0, 0, 1, 1, 0, ARM_MPU_REGION_SIZE_32MB);
-
-        /* Re-enable MPU */
-        ARM_MPU_Enable(MPU_CTRL_PRIVDEFENA_Msk);
-
-        /* Ensure MPU settings take effect */
-        __DSB();
-        __ISB();
-    }
+    SDRAM_ConfigureMPU();
     PRINTF("MPU: SDRAM set to Normal Write-Back cacheable\r\n");
 
     /* Initialize audio driver for 440 Hz test tone at 44.1 kHz */
