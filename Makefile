@@ -25,6 +25,7 @@ BOARD_DIR = $(BSP_ROOT)/board
 APP_DIR = $(BSP_ROOT)/app
 CMSIS_DIR = $(BSP_ROOT)/CMSIS
 COMPONENTS_DIR = $(BSP_ROOT)/components
+USB_DIR = $(BSP_ROOT)/usb
 
 # Linker script
 LDSCRIPT = $(DEVICE_DIR)/gcc/MIMXRT1062xxxxx_flexspi_nor.ld
@@ -41,6 +42,10 @@ CFLAGS += -DCPU_MIMXRT1062DVL6A -DCPU_MIMXRT1062DVL6A_cm7
 CFLAGS += -DSERIAL_PORT_TYPE_UART=1
 CFLAGS += -DSDK_DEBUGCONSOLE=1 -D__MCUXPRESSO
 CFLAGS += -std=gnu99
+# USB Host defines
+CFLAGS += -DUSB_STACK_BM=1
+CFLAGS += -DFSL_OSA_BM_TASK_ENABLE=0
+CFLAGS += -DFSL_OSA_BM_TIMER_CONFIG=0
 
 # Assembler flags
 ASFLAGS = $(CPU_FLAGS) -x assembler-with-cpp
@@ -70,6 +75,10 @@ INCLUDES += -I$(COMPONENTS_DIR)/codec/i2c
 INCLUDES += -I$(COMPONENTS_DIR)/uart
 INCLUDES += -I$(COMPONENTS_DIR)/lists
 INCLUDES += -I$(COMPONENTS_DIR)/i2c
+INCLUDES += -I$(COMPONENTS_DIR)/osa
+# USB Host includes
+INCLUDES += -I$(USB_DIR)
+INCLUDES += -I$(USB_DIR)/host
 
 # Source files - Device
 SOURCES_C  = $(DEVICE_DIR)/system_MIMXRT1062.c
@@ -112,6 +121,18 @@ SOURCES_C += $(COMPONENTS_DIR)/i2c/fsl_adapter_lpi2c.c
 SOURCES_C += $(APP_DIR)/main.c
 SOURCES_C += $(APP_DIR)/audio_driver.c
 SOURCES_C += $(APP_DIR)/audio_test_tones.c
+
+# Source files - USB Host
+SOURCES_C += $(USB_DIR)/gamepad.c
+SOURCES_C += $(USB_DIR)/usb_phy.c
+SOURCES_C += $(USB_DIR)/host/usb_host_ehci.c
+SOURCES_C += $(USB_DIR)/host/usb_host_hci.c
+SOURCES_C += $(USB_DIR)/host/usb_host_devices.c
+SOURCES_C += $(USB_DIR)/host/usb_host_framework.c
+SOURCES_C += $(USB_DIR)/host/usb_host_hid.c
+
+# Source files - OS Abstraction (bare-metal)
+SOURCES_C += $(COMPONENTS_DIR)/osa/fsl_os_abstraction_bm.c
 
 # Assembly sources
 SOURCES_S  = $(DEVICE_DIR)/gcc/startup_MIMXRT1062.S

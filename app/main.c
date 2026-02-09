@@ -16,6 +16,7 @@
 #include "fsl_cache.h"
 #include "audio_driver.h"
 #include "audio_test_tones.h"
+#include "gamepad.h"
 
 /*******************************************************************************
  * Definitions
@@ -518,6 +519,10 @@ int main(void)
     SDRAM_ConfigureMPU();
     PRINTF("MPU: SDRAM set to Normal Write-Back cacheable\r\n");
 
+    /* Initialize USB Host for gamepad */
+    PRINTF("\r\nInitializing USB Host Gamepad...\r\n");
+    Gamepad_Init();
+
     /* Initialize audio driver for 440 Hz test tone at 44.1 kHz */
     PRINTF("\r\nInitializing Audio...\r\n");
     AudioTestTone_Init();
@@ -589,6 +594,9 @@ int main(void)
 
     while (1)
     {
+        /* Process USB Host gamepad events - must be called frequently */
+        Gamepad_Task();
+
         /* Audio buffer is now managed by GPT1 60 Hz timer interrupt */
         /* LED blinking is also handled by the same interrupt */
         SDRAM_FullTest(iteration++);
