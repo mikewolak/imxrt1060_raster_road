@@ -26,6 +26,8 @@ APP_DIR = $(BSP_ROOT)/app
 CMSIS_DIR = $(BSP_ROOT)/CMSIS
 COMPONENTS_DIR = $(BSP_ROOT)/components
 USB_DIR = $(BSP_ROOT)/usb
+SDMMC_DIR = $(BSP_ROOT)/sdmmc
+FATFS_DIR = $(BSP_ROOT)/fatfs
 
 # Linker script
 LDSCRIPT = $(DEVICE_DIR)/gcc/MIMXRT1062xxxxx_flexspi_nor.ld
@@ -46,6 +48,8 @@ CFLAGS += -std=gnu99
 CFLAGS += -DUSB_STACK_BM=1
 CFLAGS += -DFSL_OSA_BM_TASK_ENABLE=0
 CFLAGS += -DFSL_OSA_BM_TIMER_CONFIG=0
+# SD Card / FATFS defines
+CFLAGS += -DSD_ENABLED
 
 # Assembler flags
 ASFLAGS = $(CPU_FLAGS) -x assembler-with-cpp
@@ -79,6 +83,10 @@ INCLUDES += -I$(COMPONENTS_DIR)/osa
 # USB Host includes
 INCLUDES += -I$(USB_DIR)
 INCLUDES += -I$(USB_DIR)/host
+# SD Card / FATFS includes
+INCLUDES += -I$(SDMMC_DIR)
+INCLUDES += -I$(FATFS_DIR)
+INCLUDES += -I$(COMPONENTS_DIR)/gpio
 
 # Source files - Device
 SOURCES_C  = $(DEVICE_DIR)/system_MIMXRT1062.c
@@ -95,6 +103,7 @@ SOURCES_C += $(DEVICE_DIR)/drivers/fsl_sai_edma.c
 SOURCES_C += $(DEVICE_DIR)/drivers/fsl_edma.c
 SOURCES_C += $(DEVICE_DIR)/drivers/fsl_dmamux.c
 SOURCES_C += $(DEVICE_DIR)/drivers/fsl_lpi2c.c
+SOURCES_C += $(DEVICE_DIR)/drivers/fsl_elcdif.c
 SOURCES_C += $(DEVICE_DIR)/xip/fsl_flexspi_nor_boot.c
 SOURCES_C += $(DEVICE_DIR)/utilities/fsl_sbrk.c
 SOURCES_C += $(DEVICE_DIR)/utilities/fsl_syscall_stub.c
@@ -109,6 +118,9 @@ SOURCES_C += $(BOARD_DIR)/pin_mux.c
 SOURCES_C += $(BOARD_DIR)/dcd.c
 SOURCES_C += $(BOARD_DIR)/sdram.c
 SOURCES_C += $(BOARD_DIR)/xip/evkmimxrt1060_flexspi_nor_config.c
+SOURCES_C += $(BOARD_DIR)/lcd_driver.c
+SOURCES_C += $(BOARD_DIR)/crash_screen.c
+SOURCES_C += $(BOARD_DIR)/fault_handler.c
 
 # Source files - Components
 SOURCES_C += $(COMPONENTS_DIR)/uart/fsl_adapter_lpuart.c
@@ -116,20 +128,40 @@ SOURCES_C += $(COMPONENTS_DIR)/lists/fsl_component_generic_list.c
 SOURCES_C += $(COMPONENTS_DIR)/codec/wm8960/fsl_wm8960.c
 SOURCES_C += $(COMPONENTS_DIR)/codec/i2c/fsl_codec_i2c.c
 SOURCES_C += $(COMPONENTS_DIR)/i2c/fsl_adapter_lpi2c.c
+SOURCES_C += $(COMPONENTS_DIR)/gpio/fsl_adapter_igpio.c
 
 # Source files - Application
 SOURCES_C += $(APP_DIR)/main.c
 SOURCES_C += $(APP_DIR)/audio_driver.c
 SOURCES_C += $(APP_DIR)/audio_test_tones.c
+SOURCES_C += $(APP_DIR)/sd_manager.c
 
-# Source files - USB Host
-SOURCES_C += $(USB_DIR)/gamepad.c
+# Source files - SDMMC (SD card driver)
+SOURCES_C += $(SDMMC_DIR)/fsl_sd.c
+SOURCES_C += $(SDMMC_DIR)/fsl_sdmmc_common.c
+SOURCES_C += $(SDMMC_DIR)/fsl_sdmmc_host.c
+SOURCES_C += $(SDMMC_DIR)/fsl_sdmmc_osa.c
+SOURCES_C += $(SDMMC_DIR)/fsl_usdhc.c
+SOURCES_C += $(SDMMC_DIR)/sdmmc_config.c
+
+# Source files - FATFS (filesystem)
+SOURCES_C += $(FATFS_DIR)/ff.c
+SOURCES_C += $(FATFS_DIR)/diskio.c
+SOURCES_C += $(FATFS_DIR)/ffsystem.c
+SOURCES_C += $(FATFS_DIR)/ffunicode.c
+SOURCES_C += $(FATFS_DIR)/fsl_sd_disk.c
+
+# Source files - USB Host (keyboard, mouse, gamepad, hub)
+SOURCES_C += $(USB_DIR)/usb_input.c
 SOURCES_C += $(USB_DIR)/usb_phy.c
 SOURCES_C += $(USB_DIR)/host/usb_host_ehci.c
 SOURCES_C += $(USB_DIR)/host/usb_host_hci.c
 SOURCES_C += $(USB_DIR)/host/usb_host_devices.c
 SOURCES_C += $(USB_DIR)/host/usb_host_framework.c
 SOURCES_C += $(USB_DIR)/host/usb_host_hid.c
+# Hub support disabled for now - enable in usb_host_config.h and uncomment below
+#SOURCES_C += $(USB_DIR)/host/usb_host_hub.c
+#SOURCES_C += $(USB_DIR)/host/usb_host_hub_app.c
 
 # Source files - OS Abstraction (bare-metal)
 SOURCES_C += $(COMPONENTS_DIR)/osa/fsl_os_abstraction_bm.c

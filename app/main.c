@@ -17,6 +17,8 @@
 #include "audio_driver.h"
 #include "audio_test_tones.h"
 #include "gamepad.h"
+#include "lcd_driver.h"
+#include "sd_manager.h"
 
 /*******************************************************************************
  * Definitions
@@ -38,12 +40,17 @@
 /* CRC32 PKZIP polynomial (reversed) */
 #define CRC32_POLYNOMIAL     0xEDB88320U
 
+/* Feature flags - comment out to disable */
+#define ENABLE_SDRAM_TEST    1
+#define ENABLE_LCD_FRAMES    1
+#define ENABLE_AUDIO_TEST    1
+
 /*******************************************************************************
  * Prototypes
  ******************************************************************************/
 static void Timer_Init(void);
 static void AudioTimer_Init(void);
-static uint32_t Timer_GetUs(void);
+uint32_t Timer_GetUs(void);  /* Non-static for fault_handler.c access */
 static uint32_t CRC32_Calculate(const uint32_t *data, uint32_t len);
 static void SDRAM_FullTest(uint32_t iteration);
 static void Audio_TopUpBuffer(void);
@@ -55,6 +62,11 @@ static uint32_t g_timerTicksPerUs = 1;
 
 /* Audio timer tick counter for LED blinking */
 static volatile uint32_t g_audioTimerTicks = 0;
+
+/* FPS tracking */
+static uint32_t g_frameCount = 0;
+static uint32_t g_lastFpsTime = 0;
+static uint32_t g_currentFps = 0;
 
 /* Slicing-by-4 CRC32 tables (4KB total) - in DTCM for fast access */
 __attribute__((section(".data"))) static uint32_t crc32_table[4][256];
@@ -251,7 +263,7 @@ static void Timer_Init(void)
 }
 
 /* Get elapsed time in microseconds */
-static uint32_t Timer_GetUs(void)
+uint32_t Timer_GetUs(void)
 {
     return GPT_GetCurrentTimerCount(TIMER_GPT) / g_timerTicksPerUs;
 }
@@ -519,6 +531,14 @@ int main(void)
     SDRAM_ConfigureMPU();
     PRINTF("MPU: SDRAM set to Normal Write-Back cacheable\r\n");
 
+    /* Initialize LCD with SMPTE color bars */
+    PRINTF("\r\nInitializing LCD...\r\n");
+    LCD_Init();
+    LCD_DrawSMPTEBars();
+    LCD_SwapBuffers();
+    LCD_WaitForSwap();
+    PRINTF("LCD: 480x272 RGB565, SMPTE color bars displayed\r\n");
+
     /* Initialize USB Host for gamepad */
     PRINTF("\r\nInitializing USB Host Gamepad...\r\n");
     Gamepad_Init();
@@ -564,6 +584,11 @@ int main(void)
         g_audioEnabled = false;
     }
 
+    /* Initialize SD Card Manager (FATFS with auto mount/unmount) */
+    PRINTF("\r\nInitializing SD Card Manager...\r\n");
+    SDManager_Init();
+    SDManager_PrintStatus();
+
     /* CPU speed sanity check - pure register operations */
     PRINTF("\r\nCPU speed test (register ops)...");
     {
@@ -588,17 +613,63 @@ int main(void)
         PRINTF(" 160M ops in %d us (%d MOPS)\r\n", elapsed_us, 160000000 / elapsed_us);
     }
 
-    /* Continuous SDRAM test loop */
-    PRINTF("\r\nStarting continuous SDRAM stress test...\r\n");
-    PRINTF("LED: 500ms on / 500ms off via 60 Hz timer\r\n\r\n");
+    /* Main loop - emulator style:
+     * 1. Draw to back buffer (the "frame" being prepared)
+     * 2. Do work (SDRAM test simulates emulation/game logic)
+     * 3. Swap buffers (present frame, wait for VSYNC)
+     *
+     * LCD DMA runs continuously at 60Hz from front buffer.
+     * Main loop can take as long as it wants - LCD keeps refreshing.
+     */
+    PRINTF("\r\nStarting main loop...\r\n");
+    PRINTF("LCD: DMA refreshing at 60Hz from front buffer\r\n");
+    PRINTF("LED: 500ms blink via 60 Hz timer\r\n\r\n");
+
+    /* Initialize FPS tracking */
+    g_lastFpsTime = Timer_GetUs();
 
     while (1)
     {
-        /* Process USB Host gamepad events - must be called frequently */
+        /* Process USB Host gamepad events */
         Gamepad_Task();
 
-        /* Audio buffer is now managed by GPT1 60 Hz timer interrupt */
-        /* LED blinking is also handled by the same interrupt */
+        /* Process SD card insert/remove events */
+        SDManager_Task();
+
+#if ENABLE_LCD_FRAMES
+        /* Draw to back buffer - this is what an emulator would do */
+        uint16_t *fb = LCD_GetBackBuffer();
+        uint16_t color = (g_frameCount & 0x3F) << 5;  /* Varying green */
+
+        /* Fill top bar with frame-varying color to show activity */
+        for (int y = 0; y < 8; y++) {
+            for (int x = 0; x < LCD_WIDTH; x++) {
+                fb[y * LCD_WIDTH + x] = color;
+            }
+        }
+#endif
+
+#if ENABLE_SDRAM_TEST
+        /* Simulate heavy work (emulation, game logic, etc.)
+         * LCD DMA keeps running - display stays at 60Hz!
+         */
         SDRAM_FullTest(iteration++);
+#endif
+
+#if ENABLE_LCD_FRAMES
+        /* Present the frame - swap buffers on next VSYNC */
+        LCD_SwapBuffers();
+        LCD_WaitForSwap();
+        g_frameCount++;
+
+        /* FPS tracking - this measures main loop rate, not LCD refresh */
+        uint32_t now = Timer_GetUs();
+        if (now - g_lastFpsTime >= 1000000) {
+            g_currentFps = g_frameCount;
+            PRINTF("FPS: %d (LCD DMA: 60Hz)\r\n", g_currentFps);
+            g_frameCount = 0;
+            g_lastFpsTime = now;
+        }
+#endif
     }
 }
