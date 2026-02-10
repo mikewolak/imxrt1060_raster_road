@@ -359,6 +359,14 @@ void Mandelbrot_Render(uint16_t* buffer)
     while (!s_pxpDone) {
         __WFI();
     }
+
+    /* Ensure PXP writes are fully committed to SDRAM before LCD reads */
+    __DSB();  /* Data Synchronization Barrier - wait for all bus transactions */
+
+    /* Invalidate CPU cache for output buffer - PXP wrote directly to SDRAM,
+     * so CPU cache may have stale data. If we don't invalidate, LCD_SwapBuffers'
+     * cache clean might write stale cached data over PXP's output */
+    DCACHE_InvalidateByRange((uint32_t)buffer, LCD_WIDTH * LCD_HEIGHT * 2);
 }
 
 float Mandelbrot_GetZoom(void)
