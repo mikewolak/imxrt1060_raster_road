@@ -12,9 +12,13 @@
  * Host Controller Configuration
  ******************************************************************************/
 
-/* Use EHCI controller (USB OTG2 on RT1060) */
+/* Use EHCI controller (USB OTG2 on RT1060)
+ * NOTE: Set to 2 to support both USB1 (Ehci0) and USB2 (Ehci1).
+ * Even though we only use USB2, the stack uses (controllerId - kUSB_ControllerEhci0)
+ * as index, so using Ehci1 requires index 1 to be valid.
+ */
 #define USB_HOST_CONFIG_KHCI        (0U)
-#define USB_HOST_CONFIG_EHCI        (1U)
+#define USB_HOST_CONFIG_EHCI        (2U)
 #define USB_HOST_CONFIG_OHCI        (0U)
 #define USB_HOST_CONFIG_IP3516HS    (0U)
 
@@ -84,7 +88,7 @@
  * Class Driver Configuration
  ******************************************************************************/
 
-/* HUB class - disable for now */
+/* HUB class - disabled for now (keyboard/mouse/gamepad directly) */
 #define USB_HOST_CONFIG_HUB                 (0U)
 
 /* HID class - required for gamepad */
