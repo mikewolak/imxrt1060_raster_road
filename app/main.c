@@ -27,6 +27,7 @@
 #include "raster_road/sprite.h"
 #include "raster_road/trackmap.h"
 #include "raster_road/billboard.h"
+#include "raster_road/mercator.h"
 
 /*******************************************************************************
  * Definitions
@@ -647,6 +648,8 @@ int main(void)
     Sprite_Init();
     TrackMap_Init();
     Billboard_Init();
+    Mercator_Init("EPROMFOUNDRY");
+    Mercator_SetColor(0xF800);  /* Red balls */
     PRINTF("Raster Road: Ready (480x272 @ 60 FPS target)\r\n");
 #endif
 
@@ -712,10 +715,12 @@ int main(void)
         int horizon_y = Road_GetHorizonY();
         int32_t parallax = Road_GetParallax();
         Sprite_Update(horizon_y, parallax);
+        Mercator_Update();
 
         /* Render to back buffer (back to front order) */
         uint16_t *fb = LCD_GetBackBuffer();
         Road_Render(fb);       /* Sky gradient + road */
+        Mercator_Render(fb);   /* 3D rotating text sphere */
         Sprite_Render(fb);     /* Balls (background) */
         Billboard_Render(fb, Road_GetPosition(), horizon_y);  /* Billboards (foreground) */
 

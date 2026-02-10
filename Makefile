@@ -163,6 +163,7 @@ SOURCES_C += $(APP_DIR)/raster_road/raster.c
 SOURCES_C += $(APP_DIR)/raster_road/sprite.c
 SOURCES_C += $(APP_DIR)/raster_road/trackmap.c
 SOURCES_C += $(APP_DIR)/raster_road/billboard.c
+SOURCES_C += $(APP_DIR)/raster_road/mercator.c
 
 # Source files - SDMMC (SD card driver)
 SOURCES_C += $(SDMMC_DIR)/fsl_sd.c
