@@ -9,7 +9,7 @@
 /* Track map position (top-right, below MPH) - scaled for 480x272 */
 #define MAP_SCALE   1   /* 1x scale for smaller screen */
 #define MAP_X       (LCD_WIDTH - 90 * MAP_SCALE - 4)  /* Right-aligned */
-#define MAP_Y       50  /* Below FPS/MPH display */
+#define MAP_Y       26  /* Track top (y+19) at 45, 8px below MPH (37+8) */
 
 /* RGB565 colors */
 #define COLOR_TRACK_FILL  0x0000   /* Black track interior */
