@@ -226,8 +226,8 @@ static err_t tcp_test_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_
                 return ERR_OK;
             }
 
-            /* Use SDRAM for test buffer */
-            s_ctx.sdram_ptr = (uint32_t *)SDRAM_BASE_ADDRESS;
+            /* Use SDRAM for test buffer - after LCD framebuffers (1MB reserved) */
+            s_ctx.sdram_ptr = (uint32_t *)(SDRAM_BASE_ADDRESS + 0x100000);
             s_ctx.received = 0;
             s_ctx.crc32 = 0xFFFFFFFF;
             s_ctx.start_time = get_time_ms();
