@@ -53,6 +53,10 @@ typedef enum {
     kStatus_DEV_Detached,
 } usb_host_app_state_t;
 
+/* PS3 DualShock 3 identifiers */
+#define PS3_VID  0x054C
+#define PS3_PID  0x0268
+
 /* HID run state machine */
 typedef enum {
     kHID_RunIdle = 0,
@@ -65,6 +69,9 @@ typedef enum {
     kHID_RunGetReportDescriptorDone,
     kHID_RunWaitSetProtocol,
     kHID_RunSetProtocolDone,
+    kHID_RunPS3Enable,
+    kHID_RunWaitPS3Enable,
+    kHID_RunPS3EnableDone,
     kHID_RunWaitDataReceived,
     kHID_RunDataReceived,
     kHID_RunPrimeDataReceive,
@@ -483,6 +490,17 @@ static void ProcessMouseReport(hid_instance_t *hid, const uint8_t *report, uint1
 
 static void ProcessGamepadReport(hid_instance_t *hid, const uint8_t *report, uint16_t len)
 {
+    /* Check for PS3 controller (49 byte reports) */
+    if (hid->vid == PS3_VID && hid->pid == PS3_PID) {
+        /* Debug: dump raw PS3 report bytes */
+        PRINTF("[PS3] Raw (%d bytes):", len);
+        for (uint16_t i = 0; i < len && i < 30; i++) {
+            PRINTF(" %02X", report[i]);
+        }
+        PRINTF("\r\n");
+        return;  /* TODO: implement PS3 parsing */
+    }
+
     if (len < 14) return;
 
     /*
@@ -615,6 +633,8 @@ static void USB_HostHidControlCallback(void *param, uint8_t *data, uint32_t data
         hid->runState = kHID_RunGetReportDescriptorDone;
     } else if (hid->runWaitState == kHID_RunWaitSetProtocol) {
         hid->runState = kHID_RunSetProtocolDone;
+    } else if (hid->runWaitState == kHID_RunWaitPS3Enable) {
+        hid->runState = kHID_RunPS3EnableDone;
     }
 }
 
@@ -1007,7 +1027,40 @@ static void USB_HostHidTask(hid_instance_t *hid)
             break;
 
         case kHID_RunSetProtocolDone:
-            PRINTF("[USB] HID device ready - waiting for input\r\n");
+            /* Check if this is a PS3 controller that needs special enable */
+            if (hid->vid == PS3_VID && hid->pid == PS3_PID) {
+                PRINTF("[USB] PS3 controller detected - sending enable command\r\n");
+                hid->runState = kHID_RunPS3Enable;
+            } else {
+                PRINTF("[USB] HID device ready - waiting for input\r\n");
+                hid->runState = kHID_RunPrimeDataReceive;
+            }
+            break;
+
+        case kHID_RunPS3Enable:
+            /* PS3 DualShock 3 requires SET_REPORT with magic bytes to enable input */
+            hid->runWaitState = kHID_RunWaitPS3Enable;
+            hid->runState = kHID_RunIdle;
+            {
+                /* Magic enable command: Report ID 0xF4, data {0x42, 0x0C, 0x00, 0x00} */
+                static uint8_t ps3EnableCmd[4] = {0x42, 0x0C, 0x00, 0x00};
+                usb_status_t status;
+                status = USB_HostHidSetReport(hid->classHandle,
+                                              0xF4,  /* Report ID */
+                                              3,     /* Report type: Feature (3) */
+                                              ps3EnableCmd,
+                                              sizeof(ps3EnableCmd),
+                                              USB_HostHidControlCallback, hid);
+                if (status != kStatus_USB_Success) {
+                    PRINTF("[USB] PS3 enable SET_REPORT failed: %d\r\n", status);
+                    /* Try to continue anyway */
+                    hid->runState = kHID_RunPrimeDataReceive;
+                }
+            }
+            break;
+
+        case kHID_RunPS3EnableDone:
+            PRINTF("[USB] PS3 controller enabled - waiting for input\r\n");
             /* Fall through */
 
         case kHID_RunPrimeDataReceive:
