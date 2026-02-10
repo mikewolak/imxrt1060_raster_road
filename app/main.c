@@ -19,6 +19,8 @@
 #include "gamepad.h"
 #include "lcd_driver.h"
 #include "sd_manager.h"
+#include "network_manager.h"
+#include "tcp_test.h"
 
 /*******************************************************************************
  * Definitions
@@ -41,8 +43,8 @@
 #define CRC32_POLYNOMIAL     0xEDB88320U
 
 /* Feature flags - comment out to disable */
-#define ENABLE_SDRAM_TEST    1
-#define ENABLE_LCD_FRAMES    1
+/* #define ENABLE_SDRAM_TEST    1 */  /* Disabled - SDRAM still init'd, just no stress test */
+/* #define ENABLE_LCD_FRAMES    1 */  /* Disabled - partial rendering causes flicker */
 #define ENABLE_AUDIO_TEST    1
 
 /*******************************************************************************
@@ -147,7 +149,7 @@ static void Audio_TopUpBuffer(void)
  * GPT1 IRQ Handler - 60 Hz timer for LED blinking and audio buffer management
  *
  * This interrupt serves two purposes:
- * 1. Toggle LED every 500ms for visual feedback
+ * 1. Toggle LED every 500ms for visual feedback (DISABLED when ENET enabled - pin conflict)
  * 2. Top up the audio ring buffer to prevent underruns (when not using direct tone mode)
  *
  * The ring buffer architecture decouples the producer (this timer at 60 FPS)
@@ -167,12 +169,23 @@ void AUDIO_GPT_IRQHandler(void)
     /* Increment tick counter */
     g_audioTimerTicks++;
 
-    /* Toggle LED every 30 ticks (500ms at 60 Hz) */
+#ifndef ENET_ENABLED
+    /* Toggle LED every 30 ticks (500ms at 60 Hz)
+     * NOTE: Disabled when ENET is enabled because GPIO1_IO09 is shared between
+     * USER_LED and PHY_RESET - toggling it would reset the Ethernet PHY!
+     */
     if (g_audioTimerTicks >= LED_TOGGLE_TICKS)
     {
         g_audioTimerTicks = 0;
         GPIO_PortToggle(EXAMPLE_LED_GPIO, 1u << EXAMPLE_LED_GPIO_PIN);
     }
+#else
+    /* Just reset counter when ENET enabled, LED blinking disabled */
+    if (g_audioTimerTicks >= LED_TOGGLE_TICKS)
+    {
+        g_audioTimerTicks = 0;
+    }
+#endif
 }
 
 /* Initialize GPT1 for 60 Hz audio/LED timer interrupt */
@@ -505,8 +518,10 @@ int main(void)
     PRINTF("I-Cache:    ENABLED\r\n");
     PRINTF("D-Cache:    ENABLED (toggled for raw vs cached tests)\r\n");
 
-    /* Init output LED GPIO */
+#ifndef ENET_ENABLED
+    /* Init output LED GPIO - DISABLED when ENET enabled because GPIO1_IO09 is PHY_RESET */
     GPIO_PinInit(EXAMPLE_LED_GPIO, EXAMPLE_LED_GPIO_PIN, &led_config);
+#endif
 
     /* Initialize timer */
     Timer_Init();
@@ -589,6 +604,23 @@ int main(void)
     SDManager_Init();
     SDManager_PrintStatus();
 
+    /* Initialize Ethernet / LWIP (static IP 10.0.1.1/24) */
+    PRINTF("\r\nInitializing Ethernet...\r\n");
+    if (Network_Init())
+    {
+        Network_PrintStatus();
+
+        /* Initialize TCP test server on port 4444 */
+        if (TcpTest_Init())
+        {
+            PRINTF("TCP Test: Server ready on port %d\r\n", TCP_TEST_PORT);
+        }
+    }
+    else
+    {
+        PRINTF("Network Init FAILED - continuing without network\r\n");
+    }
+
     /* CPU speed sanity check - pure register operations */
     PRINTF("\r\nCPU speed test (register ops)...");
     {
@@ -623,7 +655,12 @@ int main(void)
      */
     PRINTF("\r\nStarting main loop...\r\n");
     PRINTF("LCD: DMA refreshing at 60Hz from front buffer\r\n");
-    PRINTF("LED: 500ms blink via 60 Hz timer\r\n\r\n");
+#ifndef ENET_ENABLED
+    PRINTF("LED: 500ms blink via 60 Hz timer\r\n");
+#else
+    PRINTF("LED: Disabled (GPIO1_IO09 used for PHY_RESET)\r\n");
+#endif
+    PRINTF("\r\n");
 
     /* Initialize FPS tracking */
     g_lastFpsTime = Timer_GetUs();
@@ -635,6 +672,9 @@ int main(void)
 
         /* Process SD card insert/remove events */
         SDManager_Task();
+
+        /* Process network events (LWIP timeouts, packet RX) */
+        Network_Task();
 
 #if ENABLE_LCD_FRAMES
         /* Draw to back buffer - this is what an emulator would do */
