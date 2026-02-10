@@ -156,6 +156,7 @@ SOURCES_C += $(APP_DIR)/audio_test_tones.c
 SOURCES_C += $(APP_DIR)/sd_manager.c
 SOURCES_C += $(APP_DIR)/network_manager.c
 SOURCES_C += $(APP_DIR)/tcp_test.c
+SOURCES_C += $(APP_DIR)/gdb_server.c
 # Raster Road demo (Pole Position style)
 SOURCES_C += $(APP_DIR)/raster_road/road.c
 SOURCES_C += $(APP_DIR)/raster_road/text.c

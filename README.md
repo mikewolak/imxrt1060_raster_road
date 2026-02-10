@@ -109,10 +109,24 @@ make size
 ## Hardware Setup
 
 1. Connect USB cable to J28 (Debug USB)
-2. Set boot mode switches SW7: 0110 (QSPI boot)
+2. Set boot mode switches SW7 for QSPI boot (see below)
 3. Audio output: J12 (Line Out) or J10 (Headphone)
 4. USB Host: J9 (USB1 Host port) for keyboard/mouse/gamepad
 5. SD Card: J39 (SD card slot)
+
+### SW7 Boot Mode Settings
+
+| Mode | SW7-1 | SW7-2 | SW7-3 | SW7-4 | Description |
+|------|-------|-------|-------|-------|-------------|
+| QSPI Boot | OFF | OFF | ON | OFF | Normal boot from QSPI flash |
+| ISP Mode | ON | OFF | ON | OFF | Serial Download Protocol (recovery) |
+
+**Recovery procedure** (when debug probe can't connect):
+1. Set SW7 to ISP mode (1-ON, 2-OFF, 3-ON, 4-OFF)
+2. Power cycle the board
+3. Flash firmware using `make program`
+4. Set SW7 back to QSPI boot mode (1-OFF, 2-OFF, 3-ON, 4-OFF)
+5. Power cycle the board
 
 ## Subsystems
 

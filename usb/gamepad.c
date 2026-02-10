@@ -162,15 +162,16 @@ static void USB_HostClockInit(void)
 
 static void USB_HostVbusInit(void)
 {
-    /* GPIO_AD_B0_01 controls USB_HOST_PWR on EVK via NX5P3090UK power switch */
+    /* GPIO_AD_B0_01 controls USB_HOST_PWR on EVK via NX5P3090UK power switch.
+     * Q15 (NMOS 2SK3018) inverts the GPIO: LOW = VBUS ON, HIGH = VBUS OFF */
     gpio_pin_config_t pinConfig = {
         .direction = kGPIO_DigitalOutput,
-        .outputLogic = 1U,  /* Enable VBUS power */
+        .outputLogic = 0U,  /* LOW = VBUS ON (NMOS Q15 inverts signal) */
         .interruptMode = kGPIO_NoIntmode
     };
 
     GPIO_PinInit(USB_HOST_VBUS_GPIO, USB_HOST_VBUS_PIN, &pinConfig);
-    PRINTF("[USB] VBUS power enabled (GPIO_AD_B0_01)\r\n");
+    PRINTF("[USB] VBUS power enabled (GPIO1.1=LOW)\r\n");
 }
 
 static void USB_HostIsrEnable(void)
@@ -357,10 +358,15 @@ static usb_status_t USB_HostHidEvent(usb_device_handle deviceHandle,
     switch (eventCode) {
         case kUSB_HostEventAttach:
             configuration = (usb_host_configuration_t *)configurationHandle;
+            PRINTF("[USB] HidEvent: Attach, %d interfaces\r\n", configuration->interfaceCount);
 
             for (uint8_t i = 0; i < configuration->interfaceCount; i++) {
                 interface = &configuration->interfaceList[i];
                 id = interface->interfaceDesc->bInterfaceClass;
+                PRINTF("[USB]   IF%d: class=0x%02X subclass=0x%02X proto=0x%02X\r\n",
+                       i, id,
+                       interface->interfaceDesc->bInterfaceSubClass,
+                       interface->interfaceDesc->bInterfaceProtocol);
 
                 /* Check if it's a HID device */
                 if (id != USB_HOST_HID_CLASS_CODE) {
@@ -422,6 +428,7 @@ static usb_status_t USB_HostEvent(usb_device_handle deviceHandle,
                                   uint32_t eventCode)
 {
     usb_status_t status = kStatus_USB_Success;
+    PRINTF("[USB] HostEvent: code=0x%08X\r\n", eventCode);
 
     switch (eventCode & 0x0000FFFFU) {
         case kUSB_HostEventAttach:
