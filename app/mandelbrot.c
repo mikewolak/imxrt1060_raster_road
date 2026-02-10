@@ -14,6 +14,17 @@
 #include "fsl_pxp.h"
 #include "fsl_cache.h"
 #include <stdint.h>
+#include <string.h>
+
+/* Uncomment to enable frame pacing (caps at 60 FPS) */
+/* #define ENABLE_FRAME_PACING */
+
+#ifdef ENABLE_FRAME_PACING
+#include "fsl_gpt.h"
+extern uint32_t Timer_GetUs(void);
+#define FRAME_TIME_US 16667
+static uint32_t s_frameStartTime = 0;
+#endif
 
 /* Q16.16 fixed-point format */
 typedef int32_t fixed_t;
@@ -174,6 +185,10 @@ void Mandelbrot_Init(void)
     color_offset = 0;
 #endif
 
+    /* Clear render buffer to black - SDRAM may have garbage on first boot */
+    memset(s_renderBuffer, 0, RENDER_BUFFER_SIZE);
+    DCACHE_CleanByRange((uint32_t)s_renderBuffer, RENDER_BUFFER_SIZE);
+
     /* Initialize PXP for 2x upscaling */
     PXP_Init(PXP);
 
@@ -223,6 +238,19 @@ void Mandelbrot_Init(void)
 __attribute__((section("CodeQuickAccess"), __noinline__))
 void Mandelbrot_Render(uint16_t* buffer)
 {
+#ifdef ENABLE_FRAME_PACING
+    /* Frame pacing: wait until minimum frame time has elapsed from previous frame.
+     * This prevents running faster than 60 FPS which can cause tearing artifacts
+     * when the rendering completes much faster than the LCD refresh rate. */
+    if (s_frameStartTime != 0) {
+        uint32_t elapsed;
+        do {
+            elapsed = Timer_GetUs() - s_frameStartTime;
+        } while (elapsed < FRAME_TIME_US);
+    }
+    s_frameStartTime = Timer_GetUs();
+#endif
+
     /* Update zoom animation */
     zoom_level *= ZOOM_SPEED;
     frames_since_reset++;
@@ -363,9 +391,10 @@ void Mandelbrot_Render(uint16_t* buffer)
     /* Ensure PXP writes are fully committed to SDRAM before LCD reads */
     __DSB();  /* Data Synchronization Barrier - wait for all bus transactions */
 
-    /* Invalidate CPU cache for output buffer - PXP wrote directly to SDRAM,
-     * so CPU cache may have stale data. If we don't invalidate, LCD_SwapBuffers'
-     * cache clean might write stale cached data over PXP's output */
+    /* CRITICAL: Invalidate CPU cache for the LCD buffer to prevent stale cache
+     * lines from being written back to memory (by CleanByRange in LCD_SwapBuffers).
+     * PXP writes directly to SDRAM via DMA, bypassing CPU cache. If we don't
+     * invalidate, the cache might contain old data that would overwrite PXP output. */
     DCACHE_InvalidateByRange((uint32_t)buffer, LCD_WIDTH * LCD_HEIGHT * 2);
 }
 
