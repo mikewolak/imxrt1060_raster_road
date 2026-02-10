@@ -436,12 +436,12 @@ static void ProcessMouseReport(hid_instance_t *hid, const uint8_t *report, uint1
      * Byte 0: Buttons
      * Byte 1: X movement (signed)
      * Byte 2: Y movement (signed)
-     * Byte 3: Wheel (optional) */
+     * Note: Wheel requires report protocol with HID descriptor parsing */
 
     uint8_t buttons = report[0];
     int8_t deltaX = (int8_t)report[1];
     int8_t deltaY = (int8_t)report[2];
-    int8_t wheel = (len >= 4) ? (int8_t)report[3] : 0;
+    int8_t wheel = 0;  /* Boot protocol doesn't include wheel */
 
     /* Update mouse state */
     g_mouseState.buttons = buttons;
@@ -471,14 +471,13 @@ static void ProcessMouseReport(hid_instance_t *hid, const uint8_t *report, uint1
     }
 
     /* Print movement if significant */
+    /* Note: SDK PRINTF has issues with negative values, handle manually */
     if (abs(deltaX) > 5 || abs(deltaY) > 5) {
-        PRINTF("[Mouse] Move: X=%+d Y=%+d (total: %d,%d)\r\n",
-               deltaX, deltaY, g_mouseState.x, g_mouseState.y);
-    }
-
-    /* Print wheel */
-    if (wheel != 0) {
-        PRINTF("[Mouse] Wheel: %+d\r\n", wheel);
+        char xsign = (deltaX < 0) ? '-' : '+';
+        char ysign = (deltaY < 0) ? '-' : '+';
+        int dx = (deltaX < 0) ? -deltaX : deltaX;
+        int dy = (deltaY < 0) ? -deltaY : deltaY;
+        PRINTF("[Mouse] Move: X=%c%d Y=%c%d\r\n", xsign, dx, ysign, dy);
     }
 
     g_prevMouseButtons = buttons;
@@ -490,15 +489,110 @@ static void ProcessMouseReport(hid_instance_t *hid, const uint8_t *report, uint1
 
 static void ProcessGamepadReport(hid_instance_t *hid, const uint8_t *report, uint16_t len)
 {
-    /* Check for PS3 controller (49 byte reports) */
+    /* Check for PS3 controller */
     if (hid->vid == PS3_VID && hid->pid == PS3_PID) {
-        /* Debug: dump raw PS3 report bytes */
-        PRINTF("[PS3] Raw (%d bytes):", len);
-        for (uint16_t i = 0; i < len && i < 30; i++) {
-            PRINTF(" %02X", report[i]);
+        /*
+         * PS3 DualShock 3 Report Format (64 bytes):
+         * Byte 0:    Report ID (0x01)
+         * Byte 1:    Unknown/padding
+         * Byte 2:    Buttons low byte
+         *            Bit 0: Select,  Bit 1: L3,    Bit 2: R3,    Bit 3: Start
+         *            Bit 4: D-Up,    Bit 5: D-Right, Bit 6: D-Down, Bit 7: D-Left
+         * Byte 3:    Buttons high byte
+         *            Bit 0: L2,      Bit 1: R2,    Bit 2: L1,    Bit 3: R1
+         *            Bit 4: Triangle, Bit 5: Circle, Bit 6: Cross, Bit 7: Square
+         * Byte 4:    PS button
+         * Byte 5:    Unknown/padding
+         * Byte 6:    Left stick X (0=left, 128=center, 255=right)
+         * Byte 7:    Left stick Y (0=up, 128=center, 255=down)
+         * Byte 8:    Right stick X
+         * Byte 9:    Right stick Y
+         * Bytes 10-21: Pressure sensors (L2 at byte 19, R2 at byte 20)
+         */
+        if (len < 10) return;
+
+        uint32_t buttons = 0;
+        /* Note: bytes shifted +1 compared to joypad-os structure */
+        uint8_t btnLow = report[2];   /* select, l3, r3, start, dpad */
+        uint8_t btnHigh = report[3];  /* l2, r2, l1, r1, triangle, circle, cross, square */
+        uint8_t psBtn = report[4];    /* PS button */
+
+        /* D-pad (byte 1, bits 4-7) */
+        if (btnLow & 0x10) buttons |= GP_BUTTON_DU;  /* Up */
+        if (btnLow & 0x40) buttons |= GP_BUTTON_DD;  /* Down */
+        if (btnLow & 0x80) buttons |= GP_BUTTON_DL;  /* Left */
+        if (btnLow & 0x20) buttons |= GP_BUTTON_DR;  /* Right */
+
+        /* Start/Select/L3/R3 (byte 1, bits 0-3) */
+        if (btnLow & 0x08) buttons |= GP_BUTTON_S2;  /* Start */
+        if (btnLow & 0x01) buttons |= GP_BUTTON_S1;  /* Select */
+        if (btnLow & 0x02) buttons |= GP_BUTTON_L3;  /* L3 */
+        if (btnLow & 0x04) buttons |= GP_BUTTON_R3;  /* R3 */
+
+        /* Shoulder buttons (byte 2, bits 2-3) */
+        if (btnHigh & 0x04) buttons |= GP_BUTTON_L1;  /* L1 */
+        if (btnHigh & 0x08) buttons |= GP_BUTTON_R1;  /* R1 */
+
+        /* Triggers digital (byte 2, bits 0-1) */
+        if (btnHigh & 0x01) buttons |= GP_BUTTON_L2;  /* L2 */
+        if (btnHigh & 0x02) buttons |= GP_BUTTON_R2;  /* R2 */
+
+        /* Face buttons (byte 2, bits 4-7) */
+        if (btnHigh & 0x40) buttons |= GP_BUTTON_B1;  /* Cross (A) */
+        if (btnHigh & 0x20) buttons |= GP_BUTTON_B2;  /* Circle (B) */
+        if (btnHigh & 0x80) buttons |= GP_BUTTON_B3;  /* Square (X) */
+        if (btnHigh & 0x10) buttons |= GP_BUTTON_B4;  /* Triangle (Y) */
+
+        /* PS button (byte 3) */
+        if (psBtn) buttons |= GP_BUTTON_A1;
+
+        /* Analog sticks (bytes 6-9, already 0-255 format) */
+        /* Note: extra padding byte at 5 compared to joypad-os structure */
+        g_gamepadState.axis[GP_AXIS_LX] = report[6];
+        g_gamepadState.axis[GP_AXIS_LY] = report[7];
+        g_gamepadState.axis[GP_AXIS_RX] = report[8];
+        g_gamepadState.axis[GP_AXIS_RY] = report[9];
+
+        /* Analog triggers from pressure sensors (bytes 19-20) */
+        if (len >= 21) {
+            g_gamepadState.axis[GP_AXIS_L2] = report[19];  /* L2 pressure */
+            g_gamepadState.axis[GP_AXIS_R2] = report[20];  /* R2 pressure */
         }
-        PRINTF("\r\n");
-        return;  /* TODO: implement PS3 parsing */
+
+        g_gamepadState.buttons = buttons;
+
+        /* Print button changes */
+        uint32_t pressed = buttons & ~g_prevGamepadButtons;
+        uint32_t released = g_prevGamepadButtons & ~buttons;
+
+        for (int i = 0; s_gamepadButtonNames[i].name != NULL; i++) {
+            if (pressed & s_gamepadButtonNames[i].mask) {
+                PRINTF("[Gamepad] %s pressed\r\n", s_gamepadButtonNames[i].name);
+            }
+            if (released & s_gamepadButtonNames[i].mask) {
+                PRINTF("[Gamepad] %s released\r\n", s_gamepadButtonNames[i].name);
+            }
+        }
+
+        /* Print analog changes */
+        static uint8_t ps3_prevLX = 128, ps3_prevLY = 128, ps3_prevRX = 128, ps3_prevRY = 128;
+        if (abs((int)g_gamepadState.axis[GP_AXIS_LX] - (int)ps3_prevLX) > 10 ||
+            abs((int)g_gamepadState.axis[GP_AXIS_LY] - (int)ps3_prevLY) > 10) {
+            PRINTF("[Gamepad] Left stick: X=%d Y=%d\r\n",
+                   g_gamepadState.axis[GP_AXIS_LX], g_gamepadState.axis[GP_AXIS_LY]);
+            ps3_prevLX = g_gamepadState.axis[GP_AXIS_LX];
+            ps3_prevLY = g_gamepadState.axis[GP_AXIS_LY];
+        }
+        if (abs((int)g_gamepadState.axis[GP_AXIS_RX] - (int)ps3_prevRX) > 10 ||
+            abs((int)g_gamepadState.axis[GP_AXIS_RY] - (int)ps3_prevRY) > 10) {
+            PRINTF("[Gamepad] Right stick: X=%d Y=%d\r\n",
+                   g_gamepadState.axis[GP_AXIS_RX], g_gamepadState.axis[GP_AXIS_RY]);
+            ps3_prevRX = g_gamepadState.axis[GP_AXIS_RX];
+            ps3_prevRY = g_gamepadState.axis[GP_AXIS_RY];
+        }
+
+        g_prevGamepadButtons = buttons;
+        return;
     }
 
     if (len < 14) return;
