@@ -21,6 +21,7 @@
 #include "sd_manager.h"
 #include "network_manager.h"
 #include "tcp_test.h"
+#include "mandelbrot.h"
 
 /*******************************************************************************
  * Definitions
@@ -45,6 +46,7 @@
 /* Feature flags - comment out to disable */
 /* #define ENABLE_SDRAM_TEST    1 */  /* Disabled - SDRAM still init'd, just no stress test */
 /* #define ENABLE_LCD_FRAMES    1 */  /* Disabled - partial rendering causes flicker */
+#define ENABLE_MANDELBROT    1        /* Mandelbrot fractal demo at 60 FPS */
 #define ENABLE_AUDIO_TEST    1
 
 /*******************************************************************************
@@ -621,6 +623,13 @@ int main(void)
         PRINTF("Network Init FAILED - continuing without network\r\n");
     }
 
+#if ENABLE_MANDELBROT
+    /* Initialize Mandelbrot demo */
+    PRINTF("\r\nInitializing Mandelbrot demo...\r\n");
+    Mandelbrot_Init();
+    PRINTF("Mandelbrot: Ready (480x272 @ 60 FPS target)\r\n");
+#endif
+
     /* CPU speed sanity check - pure register operations */
     PRINTF("\r\nCPU speed test (register ops)...");
     {
@@ -676,7 +685,24 @@ int main(void)
         /* Process network events (LWIP timeouts, packet RX) */
         Network_Task();
 
-#if ENABLE_LCD_FRAMES
+#if ENABLE_MANDELBROT
+        /* Render Mandelbrot fractal to back buffer */
+        Mandelbrot_Render(LCD_GetBackBuffer());
+
+        /* Present the frame - swap buffers on next VSYNC */
+        LCD_SwapBuffers();
+        LCD_WaitForSwap();
+        g_frameCount++;
+
+        /* FPS tracking */
+        uint32_t now = Timer_GetUs();
+        if (now - g_lastFpsTime >= 1000000) {
+            g_currentFps = g_frameCount;
+            PRINTF("Mandelbrot FPS: %d (zoom: %.1f)\r\n", g_currentFps, Mandelbrot_GetZoom());
+            g_frameCount = 0;
+            g_lastFpsTime = now;
+        }
+#elif ENABLE_LCD_FRAMES
         /* Draw to back buffer - this is what an emulator would do */
         uint16_t *fb = LCD_GetBackBuffer();
         uint16_t color = (g_frameCount & 0x3F) << 5;  /* Varying green */
@@ -687,16 +713,7 @@ int main(void)
                 fb[y * LCD_WIDTH + x] = color;
             }
         }
-#endif
 
-#if ENABLE_SDRAM_TEST
-        /* Simulate heavy work (emulation, game logic, etc.)
-         * LCD DMA keeps running - display stays at 60Hz!
-         */
-        SDRAM_FullTest(iteration++);
-#endif
-
-#if ENABLE_LCD_FRAMES
         /* Present the frame - swap buffers on next VSYNC */
         LCD_SwapBuffers();
         LCD_WaitForSwap();
@@ -710,6 +727,13 @@ int main(void)
             g_frameCount = 0;
             g_lastFpsTime = now;
         }
+#endif
+
+#if ENABLE_SDRAM_TEST
+        /* Simulate heavy work (emulation, game logic, etc.)
+         * LCD DMA keeps running - display stays at 60Hz!
+         */
+        SDRAM_FullTest(iteration++);
 #endif
     }
 }

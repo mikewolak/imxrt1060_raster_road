@@ -57,6 +57,8 @@ CFLAGS += -DFSL_FEATURE_PHYKSZ8081_USE_RMII50M_MODE=1
 
 # Assembler flags
 ASFLAGS = $(CPU_FLAGS) -x assembler-with-cpp
+# Enable RAM function initialization (copy CodeQuickAccess from flash to ITCM)
+ASFLAGS += -D__STARTUP_INITIALIZE_RAMFUNCTION
 
 # Linker flags
 LDFLAGS  = $(CPU_FLAGS)
@@ -115,6 +117,7 @@ SOURCES_C += $(DEVICE_DIR)/drivers/fsl_edma.c
 SOURCES_C += $(DEVICE_DIR)/drivers/fsl_dmamux.c
 SOURCES_C += $(DEVICE_DIR)/drivers/fsl_lpi2c.c
 SOURCES_C += $(DEVICE_DIR)/drivers/fsl_elcdif.c
+SOURCES_C += $(DEVICE_DIR)/drivers/fsl_pxp.c
 SOURCES_C += $(DEVICE_DIR)/drivers/fsl_enet.c
 SOURCES_C += $(DEVICE_DIR)/xip/fsl_flexspi_nor_boot.c
 SOURCES_C += $(DEVICE_DIR)/utilities/fsl_sbrk.c
@@ -152,6 +155,7 @@ SOURCES_C += $(APP_DIR)/audio_test_tones.c
 SOURCES_C += $(APP_DIR)/sd_manager.c
 SOURCES_C += $(APP_DIR)/network_manager.c
 SOURCES_C += $(APP_DIR)/tcp_test.c
+SOURCES_C += $(APP_DIR)/mandelbrot.c
 
 # Source files - SDMMC (SD card driver)
 SOURCES_C += $(SDMMC_DIR)/fsl_sd.c
