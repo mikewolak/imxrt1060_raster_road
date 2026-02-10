@@ -80,6 +80,7 @@ INCLUDES += -I$(DEVICE_DIR)/utilities/str
 INCLUDES += -I$(BOARD_DIR)
 INCLUDES += -I$(BOARD_DIR)/xip
 INCLUDES += -I$(APP_DIR)
+INCLUDES += -I$(APP_DIR)/raster_road
 INCLUDES += -I$(COMPONENTS_DIR)/codec/wm8960
 INCLUDES += -I$(COMPONENTS_DIR)/codec/i2c
 INCLUDES += -I$(COMPONENTS_DIR)/uart
@@ -155,7 +156,13 @@ SOURCES_C += $(APP_DIR)/audio_test_tones.c
 SOURCES_C += $(APP_DIR)/sd_manager.c
 SOURCES_C += $(APP_DIR)/network_manager.c
 SOURCES_C += $(APP_DIR)/tcp_test.c
-SOURCES_C += $(APP_DIR)/mandelbrot.c
+# Raster Road demo (Pole Position style)
+SOURCES_C += $(APP_DIR)/raster_road/road.c
+SOURCES_C += $(APP_DIR)/raster_road/text.c
+SOURCES_C += $(APP_DIR)/raster_road/raster.c
+SOURCES_C += $(APP_DIR)/raster_road/sprite.c
+SOURCES_C += $(APP_DIR)/raster_road/trackmap.c
+SOURCES_C += $(APP_DIR)/raster_road/billboard.c
 
 # Source files - SDMMC (SD card driver)
 SOURCES_C += $(SDMMC_DIR)/fsl_sd.c

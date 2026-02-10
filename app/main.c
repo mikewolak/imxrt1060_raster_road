@@ -21,7 +21,12 @@
 #include "sd_manager.h"
 #include "network_manager.h"
 #include "tcp_test.h"
-#include "mandelbrot.h"
+#include "raster_road/road.h"
+#include "raster_road/text.h"
+#include "raster_road/raster.h"
+#include "raster_road/sprite.h"
+#include "raster_road/trackmap.h"
+#include "raster_road/billboard.h"
 
 /*******************************************************************************
  * Definitions
@@ -46,8 +51,18 @@
 /* Feature flags - comment out to disable */
 /* #define ENABLE_SDRAM_TEST    1 */  /* Disabled - SDRAM still init'd, just no stress test */
 /* #define ENABLE_LCD_FRAMES    1 */  /* Disabled - partial rendering causes flicker */
-#define ENABLE_MANDELBROT    1        /* Mandelbrot fractal demo at 60 FPS */
+#define ENABLE_RASTER_ROAD   1        /* Pole Position style road demo at 60 FPS */
 #define ENABLE_AUDIO_TEST    1
+
+/* Bottom marquee text */
+static const char g_marquee_text[] =
+    "Epromfoundry, Inc | 2026!     "
+    "i.MX RT1060 Raster Engine Demo: "
+    "Pole Position style road with twilight sky gradient. "
+    "Bouncing balls with pool-ball physics. "
+    "Running on Cortex-M7 at 600MHz!     "
+    "                    ";
+static int32_t g_marquee_scroll = 0;
 
 /*******************************************************************************
  * Prototypes
@@ -623,11 +638,16 @@ int main(void)
         PRINTF("Network Init FAILED - continuing without network\r\n");
     }
 
-#if ENABLE_MANDELBROT
-    /* Initialize Mandelbrot demo */
-    PRINTF("\r\nInitializing Mandelbrot demo...\r\n");
-    Mandelbrot_Init();
-    PRINTF("Mandelbrot: Ready (480x272 @ 60 FPS target)\r\n");
+#if ENABLE_RASTER_ROAD
+    /* Initialize Raster Road demo */
+    PRINTF("\r\nInitializing Raster Road demo...\r\n");
+    Road_Init();
+    Text_Init();
+    Raster_Init(RASTER_MODE_SKY);  /* Twilight sky gradient */
+    Sprite_Init();
+    TrackMap_Init();
+    Billboard_Init();
+    PRINTF("Raster Road: Ready (480x272 @ 60 FPS target)\r\n");
 #endif
 
     /* CPU speed sanity check - pure register operations */
@@ -685,23 +705,49 @@ int main(void)
         /* Process network events (LWIP timeouts, packet RX) */
         Network_Task();
 
-#if ENABLE_MANDELBROT
-        /* Render Mandelbrot fractal to back buffer */
-        Mandelbrot_Render(LCD_GetBackBuffer());
+#if ENABLE_RASTER_ROAD
+        /* Update game state */
+        Road_Update();
+        Raster_Update();
+        int horizon_y = Road_GetHorizonY();
+        int32_t parallax = Road_GetParallax();
+        Sprite_Update(horizon_y, parallax);
+
+        /* Render to back buffer (back to front order) */
+        uint16_t *fb = LCD_GetBackBuffer();
+        Road_Render(fb);       /* Sky gradient + road */
+        Sprite_Render(fb);     /* Balls (background) */
+        Billboard_Render(fb, Road_GetPosition(), horizon_y);  /* Billboards (foreground) */
+
+        /* Overlays */
+        TrackMap_Render(fb, Road_GetSegment());
+
+        /* Scrolling marquee at bottom */
+        Text_RenderMarquee16(fb, g_marquee_text, g_marquee_scroll,
+                             LCD_HEIGHT - 18, 0, 0xFFFF);
+
+        /* FPS/MPH text overlays - render LAST to avoid being overwritten */
+        Text_FPS_Update(Timer_GetUs() / 1000);
+        Text_RenderFPS16(fb, 0xFFFF);
+        Text_RenderMPH16(fb, Road_GetSpeedMPH(), 0xFFFF);
+
+        g_marquee_scroll += 2;
 
         /* Present the frame - swap buffers on next VSYNC */
         LCD_SwapBuffers();
         LCD_WaitForSwap();
         g_frameCount++;
 
-        /* FPS tracking */
+        /* FPS tracking to console - disable to avoid cache/timing disruption */
+#ifdef ENABLE_FPS_UART_OUTPUT
         uint32_t now = Timer_GetUs();
         if (now - g_lastFpsTime >= 1000000) {
             g_currentFps = g_frameCount;
-            PRINTF("Mandelbrot FPS: %d (zoom: %.1f)\r\n", g_currentFps, Mandelbrot_GetZoom());
+            PRINTF("Raster Road FPS: %d (segment: %d)\r\n", g_currentFps, Road_GetSegment());
             g_frameCount = 0;
             g_lastFpsTime = now;
         }
+#endif
 #elif ENABLE_LCD_FRAMES
         /* Draw to back buffer - this is what an emulator would do */
         uint16_t *fb = LCD_GetBackBuffer();
