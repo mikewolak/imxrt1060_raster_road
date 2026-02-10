@@ -19,29 +19,29 @@ void sys_check_core_locking(void);
 
 /* ---------- Memory options ---------- */
 #define MEM_ALIGNMENT 4
-#define MEM_SIZE (8 * 1024)  /* Reduced to fit DTCM */
+#define MEM_SIZE (16 * 1024)  /* 16KB heap */
 
-/* MEMP options - reduced to fit DTCM */
-#define MEMP_NUM_PBUF          8
+/* MEMP options - balanced for TCP throughput */
+#define MEMP_NUM_PBUF          12
 #define MEMP_NUM_UDP_PCB       4
 #define MEMP_NUM_TCP_PCB       4
 #define MEMP_NUM_TCP_PCB_LISTEN 2
-#define MEMP_NUM_TCP_SEG       16
+#define MEMP_NUM_TCP_SEG       32
 #define MEMP_NUM_SYS_TIMEOUT   6
 #define MEMP_NUM_REASSDATA     1
 
 /* ---------- Pbuf options ---------- */
-#define PBUF_POOL_SIZE 8
+#define PBUF_POOL_SIZE 16
 
 /* ---------- TCP options ---------- */
 #define LWIP_TCP 1
 #define TCP_TTL 255
 #define TCP_QUEUE_OOSEQ 0
 #define TCP_MSS (1500 - 40)
-#define TCP_SND_BUF (2 * TCP_MSS)  /* Reduced to fit DTCM */
-#define TCP_SND_QUEUELEN ((2 * TCP_SND_BUF) / TCP_MSS)
+#define TCP_SND_BUF (4 * TCP_MSS)  /* 4 segments for sending */
+#define TCP_SND_QUEUELEN ((4 * TCP_SND_BUF) / TCP_MSS)
 #define TCP_SNDQUEUELOWAT ((TCP_SND_QUEUELEN) / 2)
-#define TCP_WND (2 * TCP_MSS)
+#define TCP_WND (4 * TCP_MSS)  /* 4 segments receive window */
 #define TCP_LISTEN_BACKLOG 1
 
 /* ---------- ICMP options ---------- */
@@ -95,7 +95,8 @@ void sys_check_core_locking(void);
 #define IP_REASS_MAX_PBUFS 4
 
 /* ---------- Debugging options ---------- */
-#define LWIP_DEBUG
+/* LWIP_DEBUG disabled for performance */
+#undef LWIP_DEBUG
 #ifdef LWIP_DEBUG
 #define U8_F  "c"
 #define S8_F  "c"
@@ -123,16 +124,16 @@ void sys_check_core_locking(void);
 #define IP_REASS_DEBUG   LWIP_DBG_OFF
 #define RAW_DEBUG        LWIP_DBG_OFF
 #define MEM_DEBUG        LWIP_DBG_OFF
-#define MEMP_DEBUG       LWIP_DBG_ON
+#define MEMP_DEBUG       LWIP_DBG_OFF
 #define SYS_DEBUG        LWIP_DBG_OFF
 #define TIMERS_DEBUG     LWIP_DBG_OFF
-#define TCP_DEBUG        LWIP_DBG_ON
-#define TCP_INPUT_DEBUG  LWIP_DBG_ON
+#define TCP_DEBUG        LWIP_DBG_OFF
+#define TCP_INPUT_DEBUG  LWIP_DBG_OFF
 #define TCP_FR_DEBUG     LWIP_DBG_OFF
 #define TCP_RTO_DEBUG    LWIP_DBG_OFF
 #define TCP_CWND_DEBUG   LWIP_DBG_OFF
 #define TCP_WND_DEBUG    LWIP_DBG_OFF
-#define TCP_OUTPUT_DEBUG LWIP_DBG_ON
+#define TCP_OUTPUT_DEBUG LWIP_DBG_OFF
 #define TCP_RST_DEBUG    LWIP_DBG_OFF
 #define TCP_QLEN_DEBUG   LWIP_DBG_OFF
 #define UDP_DEBUG        LWIP_DBG_OFF

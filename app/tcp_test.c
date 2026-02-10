@@ -169,7 +169,6 @@ static err_t tcp_test_poll(void *arg, struct tcp_pcb *tpcb)
         uint32_t now = get_time_ms();
         if ((now - s_ctx.start_time) > TCP_TEST_TIMEOUT_MS)
         {
-            PRINTF("TCP Test: Timeout waiting for data\r\n");
             tcp_test_send_error(tpcb, TCP_ERR_TIMEOUT);
             s_ctx.state = TEST_STATE_ERROR;
             s_ctx.error_code = TCP_ERR_TIMEOUT;
@@ -184,7 +183,7 @@ static err_t tcp_test_poll(void *arg, struct tcp_pcb *tpcb)
 static void tcp_test_err(void *arg, err_t err)
 {
     (void)arg;
-    PRINTF("TCP Test: Connection error %d\r\n", err);
+    (void)err;
 
     s_client_pcb = NULL;  /* PCB already freed by lwIP */
     memset(&s_ctx, 0, sizeof(s_ctx));
@@ -202,7 +201,6 @@ static err_t tcp_test_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_
         {
             pbuf_free(p);
         }
-        PRINTF("TCP Test: Client disconnected\r\n");
         tcp_test_close_client();
         return ERR_OK;
     }
@@ -223,7 +221,6 @@ static err_t tcp_test_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_
             /* Validate parameters */
             if (s_ctx.total_size > TCP_TEST_MAX_SIZE)
             {
-                PRINTF("TCP Test: Size %u too large (max %u)\r\n", s_ctx.total_size, TCP_TEST_MAX_SIZE);
                 tcp_test_send_error(tpcb, TCP_ERR_SIZE_TOO_LARGE);
                 pbuf_free(p);
                 return ERR_OK;
@@ -237,119 +234,74 @@ static err_t tcp_test_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_
             s_ctx.state = TEST_STATE_RECEIVING;
             s_ctx.aborted = false;
 
-            PRINTF("TCP Test: START total=%u block=%u\r\n", s_ctx.total_size, s_ctx.block_size);
+            /* Debug removed for performance */
             tcp_test_send_ack(tpcb);
         }
         else if (len >= 1 && data[0] == TCP_CMD_ABORT)
         {
-            PRINTF("TCP Test: ABORT received (idle)\r\n");
             tcp_test_send_ack(tpcb);
         }
         else
         {
-            PRINTF("TCP Test: Protocol error in IDLE state\r\n");
-            tcp_test_send_error(tpcb, TCP_ERR_PROTOCOL);
+            /* Silently ignore protocol errors for performance */
         }
     }
     else if (s_ctx.state == TEST_STATE_RECEIVING)
     {
-        /* Check for ABORT */
-        if (len >= 1 && data[0] == TCP_CMD_ABORT)
+        /* Process all pbufs as raw data stream */
+        struct pbuf *q = p;
+        uint32_t offset = 0;
+
+        while (q != NULL)
         {
-            PRINTF("TCP Test: ABORT received\r\n");
-            s_ctx.aborted = true;
-            s_ctx.state = TEST_STATE_IDLE;
-            tcp_test_send_ack(tpcb);
-            pbuf_free(p);
-            return ERR_OK;
-        }
+            uint8_t *src = (uint8_t *)q->payload;
+            uint32_t src_len = q->len;
 
-        /* Check for END */
-        if (len >= 1 && data[0] == TCP_CMD_END)
-        {
-            /* Calculate final CRC */
-            s_ctx.crc32 ^= 0xFFFFFFFF;
-            uint32_t elapsed = get_time_ms() - s_ctx.start_time;
-
-            PRINTF("TCP Test: END received=%u crc=0x%08X time=%ums\r\n",
-                   s_ctx.received, s_ctx.crc32, elapsed);
-
-            /* Send CRC result */
-            tcp_test_send_response(tpcb, TCP_RSP_CRC, s_ctx.crc32, elapsed);
-            s_ctx.state = TEST_STATE_IDLE;
-            pbuf_free(p);
-            return ERR_OK;
-        }
-
-        /* Expect DATA command */
-        if (len >= 5 && data[0] == TCP_CMD_DATA)
-        {
-            uint32_t block_len = data[1] | (data[2] << 8) | (data[3] << 16) | (data[4] << 24);
-            uint8_t *block_data = &data[5];
-            uint32_t data_in_pbuf = len - 5;
-
-            /* Process data from this pbuf */
-            if (data_in_pbuf > 0)
+            /* Process bytes from this pbuf */
+            while (offset < src_len)
             {
-                /* Copy to SDRAM */
-                uint8_t *dest = (uint8_t *)s_ctx.sdram_ptr + s_ctx.received;
-                uint32_t to_copy = (data_in_pbuf < block_len) ? data_in_pbuf : block_len;
-
-                if (s_ctx.received + to_copy <= s_ctx.total_size)
+                if (s_ctx.received < s_ctx.total_size)
                 {
-                    memcpy(dest, block_data, to_copy);
+                    /* Still receiving payload - accumulate raw bytes */
+                    uint32_t remaining_payload = s_ctx.total_size - s_ctx.received;
+                    uint32_t available = src_len - offset;
+                    uint32_t to_copy = (available < remaining_payload) ? available : remaining_payload;
 
-                    /* Update CRC */
-                    s_ctx.crc32 = crc32_update(s_ctx.crc32, block_data, to_copy);
+                    uint8_t *dest = (uint8_t *)s_ctx.sdram_ptr + s_ctx.received;
+                    memcpy(dest, src + offset, to_copy);
+                    s_ctx.crc32 = crc32_update(s_ctx.crc32, src + offset, to_copy);
                     s_ctx.received += to_copy;
+                    offset += to_copy;
                 }
-            }
-
-            /* Handle chained pbufs */
-            struct pbuf *q = p->next;
-            while (q != NULL && s_ctx.received < s_ctx.total_size)
-            {
-                uint8_t *dest = (uint8_t *)s_ctx.sdram_ptr + s_ctx.received;
-                uint32_t to_copy = q->len;
-
-                if (s_ctx.received + to_copy > s_ctx.total_size)
+                else
                 {
-                    to_copy = s_ctx.total_size - s_ctx.received;
+                    /* Payload complete - next byte should be END or ABORT */
+                    uint8_t cmd = src[offset++];
+
+                    if (cmd == TCP_CMD_END)
+                    {
+                        /* Calculate final CRC and send result */
+                        s_ctx.crc32 ^= 0xFFFFFFFF;
+                        uint32_t elapsed = get_time_ms() - s_ctx.start_time;
+                        tcp_test_send_response(tpcb, TCP_RSP_CRC, s_ctx.crc32, elapsed);
+                        s_ctx.state = TEST_STATE_IDLE;
+                    }
+                    else if (cmd == TCP_CMD_ABORT)
+                    {
+                        s_ctx.aborted = true;
+                        s_ctx.state = TEST_STATE_IDLE;
+                        tcp_test_send_ack(tpcb);
+                    }
+                    /* Ignore other bytes after payload complete */
                 }
-
-                memcpy(dest, q->payload, to_copy);
-                s_ctx.crc32 = crc32_update(s_ctx.crc32, q->payload, to_copy);
-                s_ctx.received += to_copy;
-
-                q = q->next;
             }
 
-            /* Reset timeout on data receive */
-            s_ctx.start_time = get_time_ms();
+            offset = 0;  /* Reset for next pbuf in chain */
+            q = q->next;
         }
-        else
-        {
-            /* Raw data without header - just accumulate */
-            struct pbuf *q = p;
-            while (q != NULL && s_ctx.received < s_ctx.total_size)
-            {
-                uint8_t *dest = (uint8_t *)s_ctx.sdram_ptr + s_ctx.received;
-                uint32_t to_copy = q->len;
 
-                if (s_ctx.received + to_copy > s_ctx.total_size)
-                {
-                    to_copy = s_ctx.total_size - s_ctx.received;
-                }
-
-                memcpy(dest, q->payload, to_copy);
-                s_ctx.crc32 = crc32_update(s_ctx.crc32, q->payload, to_copy);
-                s_ctx.received += to_copy;
-
-                q = q->next;
-            }
-
-            s_ctx.start_time = get_time_ms();
-        }
+        /* Reset timeout on data receive */
+        s_ctx.start_time = get_time_ms();
     }
 
     /* Acknowledge received data */
@@ -373,12 +325,9 @@ static err_t tcp_test_accept(void *arg, struct tcp_pcb *newpcb, err_t err)
     /* Only allow one client at a time */
     if (s_client_pcb != NULL)
     {
-        PRINTF("TCP Test: Rejecting connection - busy\r\n");
         tcp_abort(newpcb);
         return ERR_ABRT;
     }
-
-    PRINTF("TCP Test: Client connected\r\n");
 
     s_client_pcb = newpcb;
 
