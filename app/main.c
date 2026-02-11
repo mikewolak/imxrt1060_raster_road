@@ -23,6 +23,7 @@
 #include "network_manager.h"
 #include "tcp_test.h"
 #include "gdb_server.h"
+#include "firmware_receiver.h"
 
 /*******************************************************************************
  * Definitions
@@ -260,6 +261,9 @@ int main(void)
 
         /* Initialize GDB remote server */
         GdbServer_Init();
+
+        /* Initialize firmware receiver for SD boot image updates */
+        FirmwareReceiver_Init();
     }
     else
     {
@@ -280,5 +284,6 @@ int main(void)
         Network_Task();
         GdbServer_Task();  /* Must be after Network_Task to be outside LWIP */
         GdbServer_RamTestFunc();  /* Test function in ITCM for FPB breakpoints */
+        FirmwareReceiver_Task();
     }
 }
