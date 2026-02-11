@@ -19,6 +19,7 @@
 #include "gamepad.h"
 #include "lcd_driver.h"
 #include "sd_manager.h"
+#include "sd_benchmark.h"
 #include "network_manager.h"
 #include "tcp_test.h"
 #include "gdb_server.h"
@@ -234,7 +235,17 @@ int main(void)
     /* Initialize SD Card */
     PRINTF("\r\nInitializing SD Card...\r\n");
     SDManager_Init();
+    /* Process card insert event to trigger mount */
+    SDManager_Task();
     SDManager_PrintStatus();
+
+    /* Run SD benchmark if enabled and card is mounted */
+#ifdef SD_BENCHMARK_ENABLED
+    if (SDManager_IsMounted())
+    {
+        SDBenchmark_RunAll();
+    }
+#endif
 
     /* Initialize Ethernet / LWIP */
     PRINTF("\r\nInitializing Ethernet...\r\n");
@@ -267,5 +278,7 @@ int main(void)
         Gamepad_Task();
         SDManager_Task();
         Network_Task();
+        GdbServer_Task();  /* Must be after Network_Task to be outside LWIP */
+        GdbServer_RamTestFunc();  /* Test function in ITCM for FPB breakpoints */
     }
 }

@@ -114,8 +114,13 @@ static bool SDManager_DoMount(void)
         return false;
     }
 
-    PRINTF("SD card initialized: %dMB\r\n",
-           (uint32_t)(((uint64_t)g_sd.blockCount * g_sd.blockSize) / (1024 * 1024)));
+    /* Print card info including timing mode */
+    static const char *timingModes[] = {"SDR12", "SDR25", "SDR50", "SDR104", "DDR50"};
+    const char *mode = (g_sd.currentTiming < 5) ? timingModes[g_sd.currentTiming] : "Unknown";
+    PRINTF("SD card: %uMB, %s mode, %uMHz\r\n",
+           (uint32_t)(((uint64_t)g_sd.blockCount * g_sd.blockSize) / (1024 * 1024)),
+           mode,
+           g_sd.busClock_Hz / 1000000);
 
     /* Mount filesystem */
     fresult = f_mount(&s_fileSystem, s_drivePath, 1);
