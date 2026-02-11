@@ -853,7 +853,7 @@ int main(int argc, char *argv[])
     {
         printf("\nSUCCESS: Firmware written to SD card!\n");
         printf("\nTo boot from SD card:\n");
-        printf("  1. Set SW7 to: 1=OFF, 2=ON, 3=ON, 4=OFF\n");
+        printf("  1. Set SW7 to: 1=ON, 2=OFF, 3=ON, 4=OFF\n");
         printf("  2. Reset the board\n");
         return 0;
     }

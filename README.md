@@ -128,6 +128,78 @@ make size
 4. Set SW7 back to QSPI boot mode (1-OFF, 2-OFF, 3-ON, 4-OFF)
 5. Power cycle the board
 
+## SD Card Boot
+
+The i.MX RT1060 can boot directly from SD card. This BSP includes tools and test programs for SD card boot.
+
+### SD Boot Mode Switch Settings
+
+| Mode | SW7-1 | SW7-2 | SW7-3 | SW7-4 | Description |
+|------|-------|-------|-------|-------|-------------|
+| SD Boot | ON | OFF | ON | OFF | Boot from SD card |
+
+### SD Boot Image Layout
+
+The boot ROM expects this layout on the SD card:
+- **0x000-0x3FF**: Padding (1KB)
+- **0x400**: IVT (Image Vector Table)
+- **0x420**: boot_data structure
+- **0x430**: DCD (Device Configuration Data) - required for SDRAM boot
+- **0x1000**: Application code
+
+### Building Test Firmware
+
+Test programs are provided in `test/sdboot_sdram/` (SDRAM) and `test/sdboot_ocram/` (OCRAM):
+
+```bash
+# Build SDRAM boot test (requires DCD for SEMC initialization)
+cd test/sdboot_sdram
+make
+
+# Build OCRAM boot test (no DCD needed)
+cd test/sdboot_ocram
+make
+```
+
+### Writing Boot Images to SD Card
+
+Use the network firmware sender tool while the main firmware is running:
+
+```bash
+# For SDRAM boot (code linked to 0x80001000)
+./tools/fw_send 10.0.1.1 test/sdboot_sdram/test.bin 0x80001000
+
+# For OCRAM boot (code linked to 0x20201000)
+./tools/fw_send 10.0.1.1 test/sdboot_ocram/test.bin 0x20201000
+
+# For ITCM boot (code linked to 0x1000)
+./tools/fw_send 10.0.1.1 firmware.bin 0x1000
+```
+
+The `fw_send` tool:
+1. Connects to the board over TCP (port 5000)
+2. Sends firmware with FWAR header (magic, size, entry point, CRC32)
+3. Board writes IVT + DCD + firmware to SD card raw sectors
+4. Board verifies the written image
+
+### Memory Targets
+
+| Target | Load Address | Notes |
+|--------|--------------|-------|
+| ITCM | 0x00001000 | Fast internal RAM, 512KB, no DCD needed |
+| OCRAM | 0x20201000 | Internal RAM, 768KB, no DCD needed |
+| SDRAM | 0x80001000 | External 32MB, requires DCD for SEMC init |
+
+**Note**: SDRAM boot requires DCD (Device Configuration Data) to initialize the SEMC controller before code can execute from SDRAM. The DCD is automatically included when using `fw_send` with an SDRAM load address.
+
+### Testing SD Boot
+
+1. Set SW7 to QSPI boot mode (normal operation)
+2. Use `fw_send` to write the boot image to SD card
+3. Set SW7 to SD boot mode (1-ON, 2-OFF, 3-ON, 4-OFF)
+4. Power cycle or reset the board
+5. Connect to UART1 (115200 baud) to see output
+
 ## Subsystems
 
 ### USB Host HID

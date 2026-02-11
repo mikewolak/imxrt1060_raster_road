@@ -71,6 +71,12 @@ bool SDManager_GetInfo(sd_manager_info_t *info);
 bool SDManager_IsMounted(void);
 
 /*!
+ * @brief Check if SD card is initialized for raw access
+ * @return true if card hardware is ready (doesn't require FATFS mount)
+ */
+bool SDManager_IsCardReady(void);
+
+/*!
  * @brief Get pointer to FATFS filesystem object
  * @return Pointer to filesystem object, or NULL if not mounted
  */
@@ -87,6 +93,12 @@ bool SDManager_Remount(void);
  * @brief Manually unmount SD card (for safe removal)
  */
 void SDManager_Unmount(void);
+
+/*!
+ * @brief Unmount FATFS only (keep card ready for raw access)
+ * Use before writing raw sectors, then call Remount to restore filesystem
+ */
+void SDManager_UnmountFS(void);
 
 /*!
  * @brief Print SD card status to debug console

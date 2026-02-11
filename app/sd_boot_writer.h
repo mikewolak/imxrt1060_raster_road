@@ -36,8 +36,9 @@ extern "C" {
 /* Maximum firmware size (limited by SDRAM buffer) */
 #define SD_BOOT_MAX_FIRMWARE_SIZE   (16 * 1024 * 1024)  /* 16 MB */
 
-/* Default RAM load address for SD boot (ITCM) */
-#define SD_BOOT_DEFAULT_LOAD_ADDR   0x00000000
+/* Default RAM load address for SD boot (ITCM + app offset)
+ * Code is linked to this address, boot ROM copies to this - 0x1000 */
+#define SD_BOOT_DEFAULT_LOAD_ADDR   0x00001000
 
 /*
  * IVT (Image Vector Table) structure - 32 bytes

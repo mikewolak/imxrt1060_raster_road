@@ -26,14 +26,17 @@ AT_NONCACHEABLE_SECTION_ALIGN(static uint8_t s_sectorBuffer[SD_BOOT_SECTOR_SIZE]
 /*
  * DCD (Device Configuration Data) for SDRAM initialization
  * This must be executed by the boot ROM before copying the image to SDRAM.
- * Copied from board/dcd.c - initializes clocks, IOMUXC, and SEMC for SDRAM.
+ *
+ * MINIMAL DCD for SD boot - NO PLL/CLOCK CHANGES!
+ * The boot ROM needs stable clocks to continue reading from SD card after DCD.
+ * Clock configuration should be done at runtime by the application.
  */
 static const uint8_t s_dcd_data[] = {
-    /* HEADER: Tag=0xD2, Length=0x0410, Version=0x41 */
-    0xD2, 0x04, 0x10, 0x41,
+    /* HEADER: Tag=0xD2, Length=0x03F8 (1016 bytes), Version=0x41 */
+    0xD2, 0x03, 0xF8, 0x41,
     /* COMMANDS */
-    /* #1.1-113, command header bytes for merged 'Write - value' command */
-    0xCC, 0x03, 0x8C, 0x04,
+    /* Write command header: Tag=0xCC, Length=0x0374 (884 bytes), Param=0x04 */
+    0xCC, 0x03, 0x74, 0x04,
     /* #1.1, command: write_value, address: CCM_CCGR0, value: 0xFFFFFFFF, size: 4 */
     0x40, 0x0F, 0xC0, 0x68, 0xFF, 0xFF, 0xFF, 0xFF,
     /* #1.2, command: write_value, address: CCM_CCGR1, value: 0xFFFFFFFF, size: 4 */
@@ -48,13 +51,8 @@ static const uint8_t s_dcd_data[] = {
     0x40, 0x0F, 0xC0, 0x7C, 0xFF, 0xFF, 0xFF, 0xFF,
     /* #1.7, command: write_value, address: CCM_CCGR6, value: 0xFFFFFFFF, size: 4 */
     0x40, 0x0F, 0xC0, 0x80, 0xFF, 0xFF, 0xFF, 0xFF,
-    /* #1.8, command: write_value, address: CCM_ANALOG_PLL_SYS, value: 0x2001, size: 4 */
-    0x40, 0x0D, 0x80, 0x30, 0x00, 0x00, 0x20, 0x01,
-    /* #1.9, command: write_value, address: CCM_ANALOG_PFD_528, value: 0x101D101B, size: 4 */
-    0x40, 0x0D, 0x81, 0x00, 0x10, 0x1D, 0x10, 0x1B,
-    /* #1.10, command: write_value, address: CCM_CBCDR, value: 0x10D40, size: 4 */
-    0x40, 0x0F, 0xC0, 0x14, 0x00, 0x01, 0x0D, 0x40,
-    /* #1.11-50: IOMUXC_SW_MUX_CTL_PAD_GPIO_EMC_00 through EMC_39 */
+    /* NOTE: PLL_SYS, PFD_528, CBCDR clock config REMOVED - do at runtime */
+    /* #1.8-47: IOMUXC_SW_MUX_CTL_PAD_GPIO_EMC_00 through EMC_39 */
     0x40, 0x1F, 0x80, 0x14, 0x00, 0x00, 0x00, 0x00,
     0x40, 0x1F, 0x80, 0x18, 0x00, 0x00, 0x00, 0x00,
     0x40, 0x1F, 0x80, 0x1C, 0x00, 0x00, 0x00, 0x00,
@@ -306,6 +304,14 @@ sd_boot_writer_result_t SDBootWriter_Write(
     }
     PRINTF("Card ready, starting write...\r\n");
 
+    /* For SD boot:
+     * - boot_data.start = where boot ROM copies the SD image (RAM base)
+     * - load_addr = where firmware code is linked to run (load_addr = boot_data.start + 0x1000)
+     * - After copy: IVT at boot_data.start+0x400, app at boot_data.start+0x1000
+     * - IVT pointers reference final RAM locations (after copy)
+     */
+    uint32_t ram_base = load_addr - SD_BOOT_APP_OFFSET;  /* Where to start copying */
+
     /* Build and write boot header sectors (sectors 0-7) */
     PRINTF("Writing boot headers...\r\n");
 
@@ -324,9 +330,7 @@ sd_boot_writer_result_t SDBootWriter_Write(
             sd_boot_ivt_t *ivt = (sd_boot_ivt_t *)&s_sectorBuffer[ivtPos];
 
             /* IVT structure setup
-             * Note: boot_data, self, and dcd pointers must reference the DTCM
-             * address where the boot ROM loads the initial 4KB header block.
-             * The entry point references the final SDRAM load address.
+             * Pointers reference final RAM locations (after boot ROM copies image).
              */
             ivt->hdr = SD_BOOT_IVT_HEADER;
             ivt->entry = load_addr + entry_offset;  /* Entry point in final location */
@@ -334,20 +338,21 @@ sd_boot_writer_result_t SDBootWriter_Write(
             /* DCD pointer - only if loading to SDRAM (0x80000000+) */
             if (load_addr >= 0x80000000)
             {
-                ivt->dcd = SD_BOOT_INITIAL_LOAD_ADDR + SD_BOOT_DCD_OFFSET;
-                PRINTF("  DCD @ 0x%08X (in DTCM for boot ROM)\r\n", ivt->dcd);
+                ivt->dcd = ram_base + SD_BOOT_DCD_OFFSET;
+                PRINTF("  DCD @ 0x%08X\r\n", ivt->dcd);
             }
             else
             {
                 ivt->dcd = 0;  /* No DCD needed for internal RAM */
             }
-            /* boot_data and self point to DTCM where boot ROM loads header */
-            ivt->boot_data = SD_BOOT_INITIAL_LOAD_ADDR + SD_BOOT_BOOTDATA_OFFSET;
-            ivt->self = SD_BOOT_INITIAL_LOAD_ADDR + SD_BOOT_IVT_OFFSET;
+            /* boot_data and self point to final RAM locations */
+            ivt->boot_data = ram_base + SD_BOOT_BOOTDATA_OFFSET;
+            ivt->self = ram_base + SD_BOOT_IVT_OFFSET;
             ivt->csf = 0;  /* Unsigned image */
             ivt->reserved2 = 0;
 
-            PRINTF("  IVT @ sector %u: entry=0x%08X\r\n", sector, ivt->entry);
+            PRINTF("  IVT @ sector %u: entry=0x%08X, self=0x%08X\r\n",
+                   sector, ivt->entry, ivt->self);
         }
 
         /* Sector 2 also contains boot_data (at offset 0x420) */
@@ -357,10 +362,8 @@ sd_boot_writer_result_t SDBootWriter_Write(
             uint32_t bdPos = SD_BOOT_BOOTDATA_OFFSET - offset;
             sd_boot_data_t *bd = (sd_boot_data_t *)&s_sectorBuffer[bdPos];
 
-            /* boot_data.start is where boot ROM copies the SD image.
-             * Firmware is at SD offset 0x1000, so to place it at load_addr,
-             * we start copying at load_addr - 0x1000 */
-            bd->start = load_addr - SD_BOOT_APP_OFFSET;
+            /* boot_data.start = RAM base (app ends up at ram_base + 0x1000 = load_addr) */
+            bd->start = ram_base;
             bd->size = imageSize;
             bd->plugin = 0;
             bd->placeholder = 0xFFFFFFFF;

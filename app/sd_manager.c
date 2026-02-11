@@ -122,12 +122,30 @@ static bool SDManager_DoMount(void)
            mode,
            g_sd.busClock_Hz / 1000000);
 
-    /* Mount filesystem */
+    /* Read sector 0 to check for valid filesystem signature before mounting */
+    AT_NONCACHEABLE_SECTION_ALIGN_INIT(static uint8_t sectorBuf[512], 32) = {0};
+    if (SD_ReadBlocks(&g_sd, sectorBuf, 0, 1) != kStatus_Success)
+    {
+        PRINTF("Failed to read sector 0, card ready for raw access\r\n");
+        return false;
+    }
+
+    /* Check for valid MBR (0x55AA at offset 510) or FAT boot sector */
+    uint16_t signature = (sectorBuf[511] << 8) | sectorBuf[510];
+    if (signature != 0xAA55)
+    {
+        PRINTF("No valid MBR/boot signature (0x%04X), skipping filesystem\r\n", signature);
+        PRINTF("Card ready for raw access\r\n");
+        return false;
+    }
+
+    /* Try to mount filesystem */
     fresult = f_mount(&s_fileSystem, s_drivePath, 1);
     if (fresult != FR_OK)
     {
-        PRINTF("Mount failed: %d\r\n", fresult);
-        s_info.state = kSDManager_StateError;
+        /* Mount failed - unmount to release state, card remains initialized for raw access */
+        f_mount(NULL, s_drivePath, 0);
+        PRINTF("No filesystem (error %d), card ready for raw access\r\n", fresult);
         return false;
     }
 
@@ -203,8 +221,9 @@ void SDManager_Task(void)
 
             if (!SDManager_DoMount())
             {
-                /* Mount failed, card may be removed quickly */
-                SDManager_DoUnmount();
+                /* Mount failed - keep card initialized for raw access */
+                PRINTF("Filesystem mount failed, card available for raw access\r\n");
+                s_info.state = kSDManager_StateCardInserted;
             }
         }
     }
@@ -231,6 +250,13 @@ bool SDManager_IsMounted(void)
     return (s_info.state == kSDManager_StateMounted);
 }
 
+bool SDManager_IsCardReady(void)
+{
+    /* Card is ready if it was successfully initialized (mounted or not) */
+    return (s_info.state == kSDManager_StateMounted ||
+            s_info.state == kSDManager_StateCardInserted);
+}
+
 FATFS *SDManager_GetFilesystem(void)
 {
     if (s_info.state == kSDManager_StateMounted)
@@ -250,6 +276,17 @@ bool SDManager_Remount(void)
 void SDManager_Unmount(void)
 {
     SDManager_DoUnmount();
+}
+
+void SDManager_UnmountFS(void)
+{
+    if (s_info.state == kSDManager_StateMounted)
+    {
+        /* Unmount filesystem but keep card initialized */
+        f_mount(NULL, s_drivePath, 0);
+        PRINTF("SD filesystem unmounted (card still ready)\r\n");
+        s_info.state = kSDManager_StateCardInserted;
+    }
 }
 
 void SDManager_PrintStatus(void)
