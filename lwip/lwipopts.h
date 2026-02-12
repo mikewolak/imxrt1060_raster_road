@@ -25,7 +25,7 @@ void sys_check_core_locking(void);
 #define MEMP_NUM_PBUF          16
 #define MEMP_NUM_UDP_PCB       4
 #define MEMP_NUM_TCP_PCB       4
-#define MEMP_NUM_TCP_PCB_LISTEN 2
+#define MEMP_NUM_TCP_PCB_LISTEN 6  /* TcpTest + FTP control + GDB + FirmwareRecv + PASV + spare */
 #define MEMP_NUM_TCP_SEG       32   /* Must be >= TCP_SND_QUEUELEN */
 #define MEMP_NUM_SYS_TIMEOUT   6
 #define MEMP_NUM_REASSDATA     1
